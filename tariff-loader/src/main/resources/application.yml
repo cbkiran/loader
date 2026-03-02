@@ -1,0 +1,79 @@
+spring:
+
+  # ── Spring Batch metadata stored in H2 (in-memory) ──────────────────────────
+  # This keeps batch job/step tables AWAY from your AS400 production schema.
+  datasource:
+    # H2 for Batch metadata
+    url: jdbc:h2:mem:batchdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  batch:
+    job:
+      enabled: false          # Do NOT auto-run on startup; triggered manually or by scheduler
+    initialize-schema: always # Auto-create H2 batch metadata tables
+
+  jpa:
+    hibernate:
+      ddl-auto: none          # Never touch AS400 schema
+    show-sql: false           # Set true for debugging only
+    open-in-view: false
+
+  h2:
+    console:
+      enabled: false
+
+# ── AS400 / IBM DB2 DataSource (your production DB) ─────────────────────────
+as400:
+  datasource:
+    url: jdbc:as400://YOUR_AS400_HOST/YOUR_LIBRARY;naming=system;errors=full;date format=iso;time format=iso
+    driver-class-name: com.ibm.as400.access.AS400JDBCDriver
+    username: YOUR_USERNAME
+    password: YOUR_PASSWORD
+    # HikariCP connection pool tuning
+    hikari:
+      pool-name: AS400Pool
+      minimum-idle: 5
+      maximum-pool-size: 20       # AS400 is sensitive to too many connections — keep ≤20
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      connection-test-query: SELECT 1 FROM SYSIBM.SYSDUMMY1
+
+# ── Loader configuration ─────────────────────────────────────────────────────
+loader:
+  file:
+    path: /data/tariff/input/taric_flat.txt   # Path to your 2M-line flat file
+    encoding: UTF-8
+    line-length: 300                           # ← CHANGE to your actual fixed-line length
+  batch:
+    chunk-size: 5000        # Records per DB commit. Tune between 1000–10000 for AS400
+    thread-pool-size: 4     # Parallel partitions. Keep ≤ max-pool-size / 2
+    skip-limit: 100         # Max bad lines before job fails
+    retry-limit: 3          # Retry failed DB writes
+  table:
+    name: TARLIB/TARICDATA  # AS400 table in format LIBRARY/TABLE
+
+# ── Actuator ─────────────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,batch
+  endpoint:
+    health:
+      show-details: always
+
+# ── Logging ──────────────────────────────────────────────────────────────────
+logging:
+  level:
+    root: INFO
+    com.tariff: DEBUG
+    org.springframework.batch: INFO
+  file:
+    name: logs/tariff-loader.log
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 10
